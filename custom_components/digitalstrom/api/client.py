@@ -1,6 +1,7 @@
 import asyncio
 import binascii
 import json
+import logging
 import re
 import socket
 import urllib.parse
@@ -39,6 +40,7 @@ class DigitalstromClient:
         self.last_request: datetime | None = None
         self.last_event: datetime | None = None
         self._app_token: str | None = None
+        self._login_lock = asyncio.Lock()
         self._session_token: str | None = None
         self._ws: aiohttp.ClientSession | None = None
         self._event_callbacks: list[Callable[[dict], Awaitable[None]]] = []
@@ -64,7 +66,9 @@ class DigitalstromClient:
                 async with session.get(
                     url=f"https://{self.host}:{self.port}/json/{url}"
                 ) as response:
-                    if response.status not in [200, 403, 500]:
+                    if response.status in (401, 403):
+                        raise InvalidAuth("Session rejected")
+                    if response.status not in [200, 500]:
                         raise ServerError(
                             f"Unexpected status code received: {response.status}"
                         )
@@ -83,7 +87,7 @@ class DigitalstromClient:
                     elif message := data.get("message"):
                         if (
                             "authentication failed" in message.lower()
-                            or response.status == 403
+                            or "not logged in" in message.lower()
                         ):
                             raise InvalidAuth(message)
                         else:
@@ -109,7 +113,9 @@ class DigitalstromClient:
                 async with session.get(
                     url=f"https://{self.host}:{self.port}/{url}"
                 ) as response:
-                    if response.status not in [200, 403, 500]:
+                    if response.status in (401, 403):
+                        raise InvalidAuth("Session rejected")
+                    if response.status not in [200, 500]:
                         raise ServerError(
                             f"Unexpected status code received: {response.status}"
                         )
@@ -174,27 +180,32 @@ class DigitalstromClient:
         data = await self._request_raw("system/getDSID")
         return str(data["dSUID"])
 
-    async def request(self, url: str) -> dict:
-        # Send an authenticated request to the server
-        # Previous login via request_app_token or set_app_token is required
-        if (self.last_request is None) or (
-            self.last_request < datetime.now() - SESSION_TOKEN_TIMEOUT
-        ):
-            self._session_token = await self.request_session_token()
-        data = await self._request_raw(url, dict(token=self._session_token))
+    async def _authenticated(self, url: str, raw) -> dict:
+        # Retry only explicit session rejection, never a timed out command.
+        async with self._login_lock:
+            if (
+                not self.last_request
+                or self.last_request < datetime.now() - SESSION_TOKEN_TIMEOUT
+            ):
+                self._session_token = await self.request_session_token()
+                self.last_request = datetime.now()
+            token = self._session_token
+        try:
+            result = await raw(url, dict(token=token))
+        except InvalidAuth:
+            async with self._login_lock:
+                if self._session_token == token:
+                    self._session_token = await self.request_session_token()
+                    self.last_request = datetime.now()
+            result = await raw(url, dict(token=self._session_token))
         self.last_request = datetime.now()
-        return data
+        return result
+
+    async def request(self, url: str) -> dict:
+        return await self._authenticated(url, self._request_raw)
 
     async def request_new(self, url: str) -> dict:
-        # Send an authenticated request to the server
-        # Previous login via request_app_token or set_app_token is required
-        if (self.last_request is None) or (
-            self.last_request < datetime.now() - SESSION_TOKEN_TIMEOUT
-        ):
-            self._session_token = await self.request_session_token()
-        data = await self._request_raw_new(url, dict(token=self._session_token))
-        self.last_request = datetime.now()
-        return data
+        return await self._authenticated(url, self._request_raw_new)
 
     def register_event_callback(
         self, callback: Callable[[dict], Awaitable[None]]
@@ -221,18 +232,27 @@ class DigitalstromClient:
             cookies=dict(token=await self.request_session_token()),
             loop=self._loop,
         )
+        session = self._ws
         try:
-            async with self._ws.ws_connect(
+            async with session.ws_connect(
                 url=f"wss://{self.host}:{self.port}/websocket"
             ) as ws:
+                self.last_event = datetime.now()
+                for callback in list(self._event_callbacks):
+                    await callback({"name": "streamConnected"})
                 async for msg in ws:
                     try:
                         if msg.type == aiohttp.WSMsgType.TEXT:
                             self.last_event = datetime.now()
                             event = json.loads(msg.data)
                             if event.get("name"):
-                                for callback in self._event_callbacks:
-                                    await callback(event)
+                                for callback in list(self._event_callbacks):
+                                    try:
+                                        await callback(event)
+                                    except Exception:
+                                        logging.getLogger(__name__).exception(
+                                            "Event handler failed"
+                                        )
                         elif msg.type == aiohttp.WSMsgType.CLOSED:
                             break
                         elif msg.type == aiohttp.WSMsgType.ERROR:
@@ -241,6 +261,9 @@ class DigitalstromClient:
                         pass
         except aiohttp.ClientError as e:
             raise CannotConnect(e) from None
+        finally:
+            if self._ws is session:
+                await self.stop_event_listener()
 
     async def stop_event_listener(self) -> None:
         # Stop the event listener

@@ -35,6 +35,8 @@ from .api.channel import DigitalstromMeterSensorChannel, DigitalstromSensorChann
 from .const import DOMAIN
 from .coordinator import DigitalstromConfigEntry
 from .entity import DigitalstromEntity
+from .rooms import RoomEntity, application
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -323,6 +325,23 @@ async def async_setup_entry(
 ) -> None:
     """Set up the sensor platform."""
     apartment = hass.data[DOMAIN][entry.unique_id]["apartment"]
+    async_add_entities(
+        ZoneValue(entry.runtime_data, z)
+        for z in apartment.zones.values()
+        if z.climate_control_mode == 1 or application(z, "temperature")
+    )
+    async_add_entities(
+        RoomMeasurement(entry.runtime_data, z, key, label, unit, device_class)
+        for z in apartment.zones.values()
+        if 0 < z.zone_id < 65534
+        for key, label, unit, device_class in MEASUREMENTS
+        if key in z.status.get("measurements", {})
+    )
+    async_add_entities(
+        ApartmentValue(entry.runtime_data, section, key, label, unit)
+        for section, key, label, unit in SYSTEM_VALUES
+        if key in apartment.status.get(section, {})
+    )
     circuit_sensors = []
     for circuit in apartment.circuits.values():
         for sensor in circuit.sensors.values():
@@ -450,3 +469,75 @@ class DigitalstromMeterSensor(SensorEntity):
             self._state = value / 3600000
         else:
             self._state = value
+
+
+class ZoneValue(RoomEntity, SensorEntity):
+    _attr_icon = "mdi:valve"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, zone):
+        super().__init__(coordinator, zone, "control_value", "Stellwert")
+
+    @property
+    def native_value(self):
+        return application(self.zone, "temperature").get("controlValue")
+
+    @property
+    def available(self):
+        return super().available and self.native_value is not None
+
+
+MEASUREMENTS = [
+    (
+        "temperature",
+        "Raumtemperatur",
+        UnitOfTemperature.CELSIUS,
+        SensorDeviceClass.TEMPERATURE,
+    ),
+    ("humidity", "Luftfeuchtigkeit", PERCENTAGE, SensorDeviceClass.HUMIDITY),
+    ("brightness", "Helligkeit", LIGHT_LUX, SensorDeviceClass.ILLUMINANCE),
+]
+SYSTEM_VALUES = [
+    ("access", "absent", "Anwesenheit", None),
+    ("weather", "dayNight", "Sonnenstand", None),
+    ("weather", "frost", "Frost", None),
+    ("measurements", "temperature", "Aussentemperatur", UnitOfTemperature.CELSIUS),
+]
+
+
+class RoomMeasurement(RoomEntity, SensorEntity):
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator, zone, key, label, unit, device_class):
+        super().__init__(coordinator, zone, f"measurement_{key}", label)
+        self.key = key
+        self._attr_native_unit_of_measurement = unit
+        self._attr_device_class = device_class
+
+    @property
+    def native_value(self):
+        return self.zone.status.get("measurements", {}).get(self.key)
+
+
+class ApartmentValue(CoordinatorEntity, SensorEntity):
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, section, key, label, unit):
+        super().__init__(coordinator)
+        uid = coordinator.apartment.dsuid
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, uid)})
+        self._attr_unique_id = f"{uid}_status_{section}_{key}"
+        self.section = section
+        self.key = key
+        self._attr_name = label
+        self._attr_native_unit_of_measurement = unit
+
+    @property
+    def native_value(self):
+        value = self.coordinator.apartment.status.get(self.section, {}).get(self.key)
+        return {
+            "absent": {False: "Anwesend", True: "Abwesend"},
+            "dayNight": {"day": "Tag", "night": "Nacht"},
+            "frost": {False: "Kein Frost", True: "Frost"},
+        }.get(self.key, {}).get(value, value)

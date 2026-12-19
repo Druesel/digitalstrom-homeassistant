@@ -13,6 +13,7 @@ class DigitalstromZone:
         self.apartment = apartment
         self.name = ""
         self.group_ids: list[int] = []
+        self.status: dict = {}
         self.scenes: dict[str, DigitalstromZoneScene] = {}
         self.climate_control_mode: int | None = None
         self.climate_control_state: int | None = None
@@ -52,7 +53,7 @@ class DigitalstromZone:
                 if (name := data.get("name")) and (len(name) > 0):
                     self.name = name
                 if (group_ids := data.get("groups")) and (len(group_ids) > 0):
-                    self.group_ids = group_ids
+                    self.group_ids = [int(g) for g in group_ids]
 
     def load_climate_data_from_dict(self, data: dict) -> None:
         if "id" in data:
@@ -83,7 +84,7 @@ class DigitalstromZone:
             reachable_scenes = result.get("reachableScenes", [])
             named_scenes = result.get("userSceneNames", [])
             for scene in named_scenes:
-                if number := scene.get("sceneNr"):
+                if (number := scene.get("sceneNr")) is not None:
                     identifier = f"{group_id}_{int(number)}"
                     if identifier not in self.scenes.keys():
                         self.scenes[identifier] = DigitalstromZoneScene(

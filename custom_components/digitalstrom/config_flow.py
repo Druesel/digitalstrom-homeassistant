@@ -10,7 +10,13 @@ from urllib.parse import urlparse
 
 import voluptuous as vol
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlowWithReload,
+)
+from homeassistant.core import callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.const import (
     CONF_HOST,
     CONF_PASSWORD,
@@ -93,6 +99,11 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for digitalSTROM."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return ControllerOptions()
 
     def __init__(self, *args: Any, **kwargs: Any):
         self._host: str = DEFAULT_HOST
@@ -261,3 +272,25 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
                 self._ssl = IGNORE_SSL_VERIFICATION
         self._token = self._existing_entry.data.get(CONF_TOKEN, self._token)
         return await self.async_step_user(user_input)
+
+
+class ControllerOptions(OptionsFlowWithReload):
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+        apartment = self.config_entry.runtime_data.apartment
+        choices = {
+            uid: f"{c.name} ({c.hw_name})" for uid, c in apartment.circuits.items()
+        }
+        for uid in apartment.excluded_meters:
+            choices.setdefault(uid, uid)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        "excluded_meters", default=sorted(apartment.excluded_meters)
+                    ): cv.multi_select(choices)
+                }
+            ),
+        )

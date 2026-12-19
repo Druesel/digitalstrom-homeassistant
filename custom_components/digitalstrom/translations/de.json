@@ -1,4 +1,5 @@
 {
+  "options": {"step": {"init": {"data": {"excluded_meters": "Ausgeschlossene Controller (Geräte)"}}}},
     "config": {
         "abort": {
             "already_configured": "Gerät ist bereits konfiguriert",

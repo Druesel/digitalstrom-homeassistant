@@ -33,6 +33,8 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.yaml import loader as yaml_loader
 
+import re
+from .rooms import RoomScenes
 from .api.apartment import DigitalstromApartment
 from .api.client import DigitalstromClient
 from .api.exceptions import CannotConnect, InvalidAuth, InvalidCertificate, ServerError
@@ -69,7 +71,7 @@ PLATFORMS: list[Platform] = [
     Platform.COVER,
     Platform.LIGHT,
     Platform.SWITCH,
-    Platform.SCENE,
+    Platform.SELECT,
     Platform.CLIMATE,
 ]
 
@@ -136,6 +138,12 @@ async def async_setup_entry(
         hass.data[DOMAIN][entry.unique_id][CUSTOM_ACTION_CACHE] = {}
         await apartment.get_zones()
         await apartment.get_circuits()
+        defaults = [
+            uid
+            for uid, c in apartment.circuits.items()
+            if c.hw_name == "HA->dSS (AppDaemon)"
+        ]
+        apartment.excluded_meters = set(entry.options.get("excluded_meters", defaults))
         await apartment.get_devices()
 
         coordinator = DigitalstromApartmentStatusCoordinator(
@@ -151,7 +159,22 @@ async def async_setup_entry(
     except (CannotConnect, ServerError) as ex:
         raise ConfigEntryNotReady(ex) from ex
 
+    hass.data[DOMAIN][entry.unique_id]["rooms"] = RoomScenes(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Retire only former room scenes belonging to this entry. Leave apartment
+    # switches and other integrations' user-created scenes untouched.
+    registry = er.async_get(hass)
+    pattern = re.compile(
+        re.escape(system_dsuid) + r"_zone[0-9]+_group[0-9]+_scene[0-9]+"
+    )
+    if hass.data[DOMAIN][entry.unique_id]["rooms"].targets:
+        for old in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if (
+                old.platform == DOMAIN
+                and old.entity_id.startswith("scene.")
+                and pattern.fullmatch(old.unique_id)
+            ):
+                registry.async_remove(old.entity_id)
     _async_register_services(hass)
 
     await _async_refresh_custom_action_cache(hass, entry.unique_id)
@@ -203,7 +226,7 @@ async def async_unload_entry(
     """Unload a config entry."""
     if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         if entry.unique_id in hass.data[DOMAIN] and (
-            (remove_watchdog := hass.data[DOMAIN][entry.unique_id]["watchdog"])
+            (remove_watchdog := hass.data[DOMAIN][entry.unique_id].get("watchdog"))
             is not None
         ):
             remove_watchdog()
@@ -217,6 +240,7 @@ async def async_unload_entry(
         hass.data[DOMAIN].pop(entry.unique_id)
         if not hass.data[DOMAIN]:
             hass.services.async_remove(DOMAIN, SERVICE_CALL_CUSTOM_ACTION)
+            hass.services.async_remove(DOMAIN, "call_scene")
     return unload_ok
 
 
@@ -224,6 +248,40 @@ def _async_register_services(hass: HomeAssistant) -> None:
     """Register services for the digitalSTROM integration."""
     if hass.services.has_service(DOMAIN, SERVICE_CALL_CUSTOM_ACTION):
         return
+
+    async def async_call_scene(call):
+        data = _get_service_entry_data(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
+        zid = call.data["zone_id"]
+        group = call.data.get("group_id")
+        zone = data["apartment"].zones.get(zid)
+        rooms = data["rooms"]
+        if not zone or (group is not None and (zid, group) not in rooms.targets):
+            raise HomeAssistantError("Unknown room or inactive group")
+        await zone.call_scene(call.data["scene_id"], group, call.data["force"])
+        for key in rooms.targets:
+            if key[0] == zid and (group is None or group == key[1]):
+                rooms.queue(key)
+
+    hass.services.async_register(
+        DOMAIN,
+        "call_scene",
+        async_call_scene,
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
+                vol.Required("zone_id"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=65533)
+                ),
+                vol.Optional("group_id"): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=64)
+                ),
+                vol.Required("scene_id"): vol.All(
+                    vol.Coerce(int), vol.Range(min=0, max=127)
+                ),
+                vol.Optional("force", default=False): cv.boolean,
+            }
+        ),
+    )
 
     async def async_call_custom_action(call: ServiceCall) -> None:
         """Call an authenticated dSS JSON API path for a custom action."""

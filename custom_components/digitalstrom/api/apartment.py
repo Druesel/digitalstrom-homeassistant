@@ -38,6 +38,8 @@ class DigitalstromApartment:
         self.circuits: dict[str, DigitalstromCircuit] = {}
         self.zones: dict[int, DigitalstromZone] = {}
         self.scenes = []
+        self.excluded_meters: set[str] = set()
+        self.status = {}
         self.logger = logging.getLogger("digitalstrom_api")
         self.proxy_state_changed: datetime | None = None
         client.register_event_callback(self.event_callback)
@@ -90,6 +92,8 @@ class DigitalstromApartment:
         data = data.get("result", [])
         self.logger.debug(f"getDevices {data}")
         for d in data:
+            if d.get("meterDSUID") in self.excluded_meters:
+                continue
             if (dsuid := d.get("dSUID")) and (len(dsuid) > 0):
                 if dsuid not in self.devices.keys():
                     from .device import DigitalstromDevice
@@ -148,13 +152,16 @@ class DigitalstromApartment:
         )
         data = data.get("data", {})
         if data.get("type") != "apartmentStatus":
-            return
+            raise ValueError("Invalid apartment status")
         included = data.get("included", {})
         ds_devices = included.get("dsDevices", [])
-        # zones = included.get("zones", [])
-        # clusters = included.get("clusters", [])
-        # user_defined_states = included.get("userDefinedStates", [])
-        # attributes = data.get("attributes", {})
+        self.status = data.get("attributes", {})
+        for zone in self.zones.values():
+            zone.status = {}
+        for record in included.get("zones", []):
+            zone = self.zones.get(int(record["id"]))
+            if zone is not None:
+                zone.status = record.get("attributes", {})
         for device_data in ds_devices:
             if (
                 device_data.get("type") == "dsDeviceStatus"

@@ -26,3 +26,15 @@ Dieses Repository ist Druesels Fork von [Mat931/digitalstrom-homeassistant](http
 2. Geben Sie Nutzername und Passwort des digitalSTROM-Servers ein.
 3. Wenn Sie ein selbst-signiertes Zertifikat auf dem dSS nutzen müssen Sie dessen [SHA-256 Fingerabdruck herausfinden](https://github.com/Druesel/digitalstrom-homeassistant/blob/main/certificate_fingerprint_de.md). Dieser Fingerabdruck wird genutzt, um die Identität des Servers zu bestätigen.
 4. Im folgenden Schritt können Sie prüfen, ob Ihren digitalSTROM-Geräten die richtigen Zonen zugeordnet wurden.
+
+## 1.1.0 – Raumzustände und Szenen
+
+**Migration:** Vor dem Update alle Verweise auf digitalSTROM-Raumszenen prüfen. Die alten scene-Entitäten werden aus der Registry entfernt. Wohnungsschalter bleiben erhalten. Für jede aktive Raum-Farbgruppe gibt es eine Auswahl. Der letzte Szenenaufruf und der aktuelle Lichtzustand können voneinander abweichen. Bei der Auswahl angezeigte Wohnungsszenen sind nur zur Information bestimmt.
+
+Die Aktion `digitalstrom.call_scene` erwartet zone_id und scene_id (technische dSS-Nummer). Mit group_id wird eine einzelne Gruppe angesprochen. Ohne group_id geht der Aufruf an den ganzen Raum. Die Unterstützung einzelner Szenen hängt vom dSS ab. force ist standardmäßig aus.
+
+`digitalstrom_scene_called` meldet direkte Gruppenaufrufe mit zone_id, group_id, scene_id, nummer, bezeichnung, stimmung, zone_name und config_entry_id. Wiederholungen werden gemeldet. Reine Statusabfragen und der Abgleich nach einem Wohnungsaufruf lösen dieses Ereignis nicht aus.
+
+Der Stellwert nutzt controlValue des Apartment-Status. Unter den Integrationsoptionen lassen sich Controller für den Geräteimport ausschließen. HA->dSS (AppDaemon) ist standardmäßig ausgeschlossen. Bestehende deaktivierte Spiegel bleiben deaktiviert.
+
+Test mit Python 3.12 und aiohttp: `python test_server/test_rooms.py`.

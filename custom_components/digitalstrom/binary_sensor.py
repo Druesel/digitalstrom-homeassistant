@@ -14,6 +14,7 @@ from .api.channel import DigitalstromBinaryInputChannel
 from .const import DOMAIN
 from .coordinator import DigitalstromConfigEntry
 from .entity import DigitalstromEntity
+from .rooms import RoomEntity, application
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -179,6 +180,16 @@ async def async_setup_entry(
 ) -> None:
     """Set up the binary sensor platform."""
     apartment = hass.data[DOMAIN][entry.unique_id]["apartment"]
+    async_add_entities(
+        RoomLight(entry.runtime_data, z)
+        for z in apartment.zones.values()
+        if (z.zone_id, 1) in hass.data[DOMAIN][entry.unique_id]["rooms"].targets
+    )
+    async_add_entities(
+        RoomMotion(entry.runtime_data, z)
+        for z in apartment.zones.values()
+        if 0 < z.zone_id < 65534 and "motion" in z.status.get("measurements", {})
+    )
     binary_sensors = []
     for device in apartment.devices.values():
         for binary_sensor in device.binary_inputs.values():
@@ -250,3 +261,27 @@ class DigitalstromBinarySensor(BinarySensorEntity, DigitalstromEntity):
     def is_on(self) -> bool | None:
         """Return the state of the sensor."""
         return self._state
+
+
+class RoomLight(RoomEntity, BinarySensorEntity):
+    _attr_device_class = BinarySensorDeviceClass.LIGHT
+
+    def __init__(self, coordinator, zone):
+        super().__init__(coordinator, zone, "lights_on", "Licht eingeschaltet")
+
+    @property
+    def is_on(self):
+        return {"on": True, "off": False}.get(
+            application(self.zone, "lights").get("status")
+        )
+
+
+class RoomMotion(RoomEntity, BinarySensorEntity):
+    _attr_device_class = BinarySensorDeviceClass.MOTION
+
+    def __init__(self, coordinator, zone):
+        super().__init__(coordinator, zone, "motion", "Bewegung")
+
+    @property
+    def is_on(self):
+        return self.zone.status.get("measurements", {}).get("motion")

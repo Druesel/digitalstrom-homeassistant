@@ -32,3 +32,31 @@ call_custom_action:
       advanced: true
       selector:
         text:
+
+call_scene:
+  name: Call room scene
+  description: Call a dSS scene in one room. Omitting the group addresses all devices in the room.
+  fields:
+    zone_id:
+      name: Room ID
+      required: true
+      selector:
+        number: {min: 1, max: 65533, mode: box}
+    group_id:
+      name: Group ID
+      selector:
+        number: {min: 1, max: 64, mode: box}
+    scene_id:
+      name: dSS scene ID
+      required: true
+      selector:
+        number: {min: 0, max: 127, mode: box}
+    force:
+      name: Force
+      default: false
+      selector:
+        boolean:
+    config_entry_id:
+      name: Config entry ID
+      selector:
+        text:

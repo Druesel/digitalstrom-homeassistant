@@ -30,3 +30,7 @@ This repository is Druesel's fork of [Mat931/digitalstrom-homeassistant](https:/
 2. Enter your username and password of your dSS.
 3. If you are using a self-signed certificate on the dSS you need to [find out its SHA-256 fingerprint](https://github.com/Druesel/digitalstrom-homeassistant/blob/main/certificate_fingerprint.md). This fingerprint is used to verify the identity of the server.
 4. In the next step you can check if the correct areas got assigned to your digitalSTROM devices.
+
+## 1.1.0 breaking change
+
+Migrate references to room scene entities before updating. These registry entries are removed. Use room selects or digitalstrom.call_scene with zone_id, group_id and the technical scene_id. Omitting group_id addresses the entire room. Apartment switches remain. The integration also restores control values, renews rejected sessions once and supports controller exclusions. See [migration notes](README_de.md).

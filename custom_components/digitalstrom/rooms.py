@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from time import monotonic
 
 from homeassistant.core import callback
@@ -24,7 +25,7 @@ GROUPS = {
     10: ("ventilation", "Raumlüftung"),
     11: ("windows", "Fenster"),
     12: ("recirculation", "Umluft"),
-    13: ("awnings", "Markisen"),
+    13: ("awnings", "Schatten (Markise)"),
 }
 PRESETS = {
     0: 0,
@@ -80,6 +81,37 @@ SPECIAL = {
 for index in range(4):
     SPECIAL[index + 1] = f"Bereich {index + 1} Aus"
     SPECIAL[index + 6] = f"Bereich {index + 1} Ein"
+
+
+CONF_EXCLUDED_SCENE_TYPES = "excluded_scene_types"
+DEFAULT_EXCLUDED_SCENE_TYPES = ("audio", "video")
+SCENE_TYPES = {key: title for group, (key, title) in GROUPS.items() if group != 13}
+
+
+def selected_groups(options):
+    """Treat both dSS awning representations as shading."""
+    excluded = options.get(CONF_EXCLUDED_SCENE_TYPES, DEFAULT_EXCLUDED_SCENE_TYPES)
+    return {
+        group
+        for group, (key, _) in GROUPS.items()
+        if ("shades" if group == 13 else key) not in excluded
+    }
+
+
+def retired_room_entity(dsuid, unique_id, groups):
+    """Match only the redundant room entities introduced in 1.1.0."""
+    match = re.fullmatch(
+        re.escape(dsuid)
+        + r"_zone[0-9]+_(?:measurement_(?:temperature|humidity|brightness)"
+        r"|motion|group(?P<group>[0-9]+)_selection)",
+        unique_id,
+    )
+    if not match:
+        return None
+    if match["group"] is None:
+        return True
+    group = int(match["group"])
+    return group not in groups if group in GROUPS else None
 
 
 def application(zone, key):

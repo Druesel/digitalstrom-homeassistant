@@ -1,5 +1,5 @@
 {
-  "options": {"step": {"init": {"data": {"excluded_meters": "Ausgeschlossene Controller (Geräte)"}}}},
+  "options": {"step": {"init": {"data": {"excluded_scene_types": "Stimmungen nach Anwendung ausschließen", "excluded_meters": "Ausgeschlossene Controller (Geräte)"}}}},
     "config": {
         "abort": {
             "already_configured": "Gerät ist bereits konfiguriert",
@@ -15,7 +15,7 @@
         "step": {
             "user": {
                 "data": {
-                    "host": "Serveradresse",
+                    "excluded_scene_types": "Stimmungen nach Anwendung ausschließen", "host": "Serveradresse",
                     "password": "Passwort",
                     "port": "Port",
                     "ssl": "SHA-256-Fingerabdruck des Server-Zertifikats",

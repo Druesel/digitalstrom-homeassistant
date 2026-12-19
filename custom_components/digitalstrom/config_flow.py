@@ -45,6 +45,17 @@ from .const import (
     IGNORE_SSL_VERIFICATION,
 )
 from .coordinator import DigitalstromConfigEntry
+from .rooms import CONF_EXCLUDED_SCENE_TYPES, DEFAULT_EXCLUDED_SCENE_TYPES, SCENE_TYPES
+
+
+def scene_filter_fields(options):
+    defaults = options.get(CONF_EXCLUDED_SCENE_TYPES, DEFAULT_EXCLUDED_SCENE_TYPES)
+    return {
+        vol.Required(
+            CONF_EXCLUDED_SCENE_TYPES, default=list(defaults)
+        ): cv.multi_select(SCENE_TYPES)
+    }
+
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -113,6 +124,7 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
         self._ssl: str | bool | None = None
         self._token: str | None = None
         self._name = "digitalSTROM"
+        self._scene_types = DEFAULT_EXCLUDED_SCENE_TYPES
         self._existing_entry: DigitalstromConfigEntry | None = None
         super().__init__(*args, **kwargs)
 
@@ -123,6 +135,9 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
         """Handle the initial step."""
         errors: dict[str, str] = {}
         if user_input is not None:
+            self._scene_types = user_input.pop(
+                CONF_EXCLUDED_SCENE_TYPES, DEFAULT_EXCLUDED_SCENE_TYPES
+            )
             self._host = user_input.get(CONF_HOST, self._host)
             self._port = user_input.get(CONF_PORT, self._port)
             self._user = user_input.get(CONF_USERNAME, self._user)
@@ -172,7 +187,11 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
                         )
                         return self.async_abort(reason="reauth_successful")
 
-                    return self.async_create_entry(title=self._name, data=user_input)
+                    return self.async_create_entry(
+                        title=self._name,
+                        data=user_input,
+                        options={CONF_EXCLUDED_SCENE_TYPES: list(self._scene_types)},
+                    )
                 except CannotConnect:
                     errors["base"] = "cannot_connect"
                 except InvalidAuth:
@@ -181,8 +200,8 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
                     errors["base"] = "invalid_certificate"
                 except InvalidFingerprint:
                     errors["base"] = "invalid_fingerprint"
-                except Exception as e:  # pylint: disable=broad-except
-                    _LOGGER.exception("Unexpected exception: {e}")
+                except Exception:  # pylint: disable=broad-except
+                    _LOGGER.exception("Unexpected exception")
                     errors["base"] = "unknown"
 
         fields: dict[Any, type] = OrderedDict()
@@ -193,6 +212,10 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
             str
         )
         fields[vol.Optional(CONF_SSL, default=self._ssl or vol.UNDEFINED)] = str
+        if self._existing_entry is None:
+            fields.update(
+                scene_filter_fields({CONF_EXCLUDED_SCENE_TYPES: self._scene_types})
+            )
 
         return self.async_show_form(
             step_id="user", data_schema=vol.Schema(fields), errors=errors
@@ -277,7 +300,9 @@ class DigitalstromConfigFlow(ConfigFlow, domain=DOMAIN):
 class ControllerOptions(OptionsFlowWithReload):
     async def async_step_init(self, user_input=None):
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            return self.async_create_entry(
+                title="", data={**self.config_entry.options, **user_input}
+            )
         apartment = self.config_entry.runtime_data.apartment
         choices = {
             uid: f"{c.name} ({c.hw_name})" for uid, c in apartment.circuits.items()
@@ -290,7 +315,8 @@ class ControllerOptions(OptionsFlowWithReload):
                 {
                     vol.Required(
                         "excluded_meters", default=sorted(apartment.excluded_meters)
-                    ): cv.multi_select(choices)
+                    ): cv.multi_select(choices),
+                    **scene_filter_fields(self.config_entry.options),
                 }
             ),
         )

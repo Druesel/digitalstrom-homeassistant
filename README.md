@@ -31,6 +31,10 @@ This repository is Druesel's fork of [Mat931/digitalstrom-homeassistant](https:/
 3. If you are using a self-signed certificate on the dSS you need to [find out its SHA-256 fingerprint](https://github.com/Druesel/digitalstrom-homeassistant/blob/main/certificate_fingerprint.md). This fingerprint is used to verify the identity of the server.
 4. In the next step you can check if the correct areas got assigned to your digitalSTROM devices.
 
+## 1.1.1 room controls
+
+Choose which scene selectors to exclude during setup or in integration options. Audio and video are excluded by default. Clear the list to show all active groups. Awnings are included in shading. Events and room commands are unaffected. Follower zones expose their own dSS control value without a thermostat. Sleep, wake, standby, auto standby and deep off buttons address one room without a group filter. Device responses depend on dSS configuration. Follow the area link on the room device to see assigned devices. Check references before updating. The integration disables obsolete room selectors and room temperature, humidity, brightness and motion summaries, including aggregates. Individual device sensors, heating control values and apartment switches remain.
+
 ## 1.1.0 breaking change
 
 Migrate references to room scene entities before updating. These registry entries are removed. Use room selects or digitalstrom.call_scene with zone_id, group_id and the technical scene_id. Omitting group_id addresses the entire room. Apartment switches remain. The integration also restores control values, renews rejected sessions once and supports controller exclusions. See [migration notes](README_de.md).

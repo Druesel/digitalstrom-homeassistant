@@ -137,6 +137,10 @@ class DigitalstromApartment:
 
     async def get_zone_climate_data(self) -> None:
         data = await self.client.request("apartment/getTemperatureControlStatus")
+        # Do not keep a stale follower value when a zone or its value disappears.
+        for zone in self.zones.values():
+            if zone.climate_control_mode == 2:
+                zone.control_value = None
         if zones := data.get("zones"):
             self.logger.debug(f"getTemperatureControlStatus {data}")
             for z in zones:
@@ -229,7 +233,7 @@ class DigitalstromApartment:
                         device.button.bus_event_received
                         > datetime.now() - BUTTON_BUS_EVENT_TIMEOUT
                     ):
-                        self.logger.debug(f"Ignoring repeated event")
+                        self.logger.debug("Ignoring repeated event")
                         ignore = True
                     if not ignore:
                         scene_id = data["properties"].get("sceneID")

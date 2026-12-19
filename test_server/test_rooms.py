@@ -23,6 +23,7 @@ for path, attrs in {
     },
     "homeassistant.helpers.device_registry": {"DeviceInfo": dict},
     "homeassistant.core": {"callback": lambda f: f},
+    "homeassistant.components.button": {"ButtonEntity": type("ButtonEntity", (), {})},
     "homeassistant.components.select": {"SelectEntity": type("SelectEntity", (), {})},
 }.items():
     sys.modules[path] = types.SimpleNamespace(**attrs)
@@ -62,6 +63,85 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(list(active_groups(self.z)), [2])
         self.assertEqual(group_info(self.z, 2), ("awnings", "Schatten"))
 
+    def test_retired_entities(self):
+        from ds.rooms import retired_room_entity, selected_groups
+
+        def retired(uid):
+            return retired_room_entity("demo", uid, selected_groups({}))
+
+        for suffix in (
+            "motion",
+            "measurement_temperature",
+            "measurement_brightness",
+            "measurement_humidity",
+            "group4_selection",
+            "group5_selection",
+        ):
+            self.assertTrue(retired("demo_zone5_" + suffix))
+        for suffix in (
+            "group1_selection",
+            "group2_selection",
+            "group13_selection",
+            "group10_selection",
+            "lights_on",
+            "climate",
+            "control_value",
+            "command_69",
+        ):
+            self.assertFalse(retired("demo_zone5_" + suffix))
+        self.assertFalse(retired("other_zone5_motion"))
+        self.assertFalse(retired("demo_S1"))
+
+    async def test_room_commands(self):
+        from ds.button import RoomCommand, COMMANDS
+
+        self.assertEqual(set(COMMANDS), {64, 67, 68, 69, 70})
+        for scene in COMMANDS:
+            button = RoomCommand(self.rooms, self.z, scene)
+            await button.async_press()
+            self.client.request.assert_awaited_with(
+                f"zone/callScene?id=5&sceneNumber={scene}"
+            )
+            await self.rooms.task
+
+    def test_reversible_filter(self):
+        from ds.rooms import retired_room_entity, selected_groups, GROUPS, SCENE_TYPES
+
+        audio = "demo_zone5_group4_selection"
+        groups = selected_groups({"excluded_scene_types": []})
+        self.assertEqual(groups, set(GROUPS))
+        self.assertIs(retired_room_entity("demo", audio, groups), False)
+        self.assertIsNone(retired_room_entity("demo", "demo_zone5_climate", groups))
+        self.assertTrue(retired_room_entity("demo", audio, selected_groups({})))
+        self.assertFalse(selected_groups({"excluded_scene_types": list(SCENE_TYPES)}))
+        self.assertEqual(
+            groups - selected_groups({"excluded_scene_types": ["shades"]}), {2, 13}
+        )
+
+    async def test_only_light_and_shade(self):
+        from ds.select import async_setup_entry
+        from ds.const import DOMAIN
+
+        self.rooms.entry.options = {
+            "excluded_scene_types": ["audio", "video", "ventilation"]
+        }
+        self.rooms.targets.update({(5, g): self.z for g in (2, 4, 5, 10, 13)})
+        self.hass.data = {DOMAIN: {self.rooms.entry.unique_id: {"rooms": self.rooms}}}
+        entities = []
+        await async_setup_entry(self.hass, self.rooms.entry, entities.extend)
+        self.assertEqual([e.key[1] for e in entities], [1, 2, 13])
+
+    async def test_default_filter(self):
+        from ds.select import async_setup_entry
+        from ds.const import DOMAIN
+
+        self.rooms.entry.options = {}
+        self.rooms.targets.update({(5, g): self.z for g in (2, 4, 5, 10)})
+        self.hass.data = {DOMAIN: {self.rooms.entry.unique_id: {"rooms": self.rooms}}}
+        entities = []
+        await async_setup_entry(self.hass, self.rooms.entry, entities.extend)
+        self.assertEqual([e.key[1] for e in entities], [1, 2, 10])
+
     async def test_select(self):
         self.assertEqual(list(self.rooms.targets), [(5, 1)])
         sel = RoomSelect(self.rooms, (5, 1))
@@ -94,6 +174,21 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         )
         await self.rooms.task
         self.assertEqual(self.rooms.last[(5, 1)], 0)
+
+    async def test_follower_zone(self):
+        for value in (31, 0, None):
+            zone = {"id": 5, "ControlMode": 2}
+            if value is not None:
+                zone["ControlValue"] = value
+            self.client.request.return_value = {"zones": [zone]}
+            await self.apt.get_zone_climate_data()
+            self.assertEqual(self.z.climate_control_mode, 2)
+            self.assertEqual(self.z.control_value, value)
+            self.assertIsNone(self.z.target_temperature)
+        self.z.control_value = 31
+        self.client.request.return_value = {"zones": []}
+        await self.apt.get_zone_climate_data()
+        self.assertIsNone(self.z.control_value)
 
     async def test_heating_and_bridge(self):
         self.client.request_new = AsyncMock(

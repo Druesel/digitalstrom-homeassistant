@@ -34,7 +34,7 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.util.yaml import loader as yaml_loader
 
 import re
-from .rooms import RoomScenes
+from .rooms import RoomScenes, retired_room_entity, selected_groups
 from .api.apartment import DigitalstromApartment
 from .api.client import DigitalstromClient
 from .api.exceptions import CannotConnect, InvalidAuth, InvalidCertificate, ServerError
@@ -72,6 +72,7 @@ PLATFORMS: list[Platform] = [
     Platform.LIGHT,
     Platform.SWITCH,
     Platform.SELECT,
+    Platform.BUTTON,
     Platform.CLIMATE,
 ]
 
@@ -152,6 +153,7 @@ async def async_setup_entry(
             apartment=apartment,
         )
         await coordinator.async_config_entry_first_refresh()
+        await coordinator.climate.async_config_entry_first_refresh()
         entry.runtime_data = coordinator
 
     except (InvalidAuth, InvalidCertificate) as ex:
@@ -160,10 +162,24 @@ async def async_setup_entry(
         raise ConfigEntryNotReady(ex) from ex
 
     hass.data[DOMAIN][entry.unique_id]["rooms"] = RoomScenes(hass, entry)
+    # Restore a re-selected group before its platform checks the registry.
+    registry = er.async_get(hass)
+    groups = selected_groups(entry.options)
+    for old in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if old.platform != DOMAIN:
+            continue
+        retired = retired_room_entity(system_dsuid, old.unique_id, groups)
+        if retired and old.disabled_by is None:
+            registry.async_update_entity(
+                old.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION
+            )
+        elif (
+            retired is False and old.disabled_by == er.RegistryEntryDisabler.INTEGRATION
+        ):
+            registry.async_update_entity(old.entity_id, disabled_by=None)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # Retire only former room scenes belonging to this entry. Leave apartment
     # switches and other integrations' user-created scenes untouched.
-    registry = er.async_get(hass)
     pattern = re.compile(
         re.escape(system_dsuid) + r"_zone[0-9]+_group[0-9]+_scene[0-9]+"
     )

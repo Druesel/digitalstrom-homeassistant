@@ -1,8 +1,6 @@
 import logging
-from datetime import timedelta
 from typing import Any, override
 
-import async_timeout
 
 from homeassistant.components.climate import (
     ATTR_HVAC_MODE,
@@ -17,19 +15,15 @@ from homeassistant.components.climate import (
 )
 from homeassistant.const import ATTR_TEMPERATURE, PRECISION_TENTHS, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import (
     CoordinatorEntity,
-    DataUpdateCoordinator,
 )
 
-from .api.apartment import DigitalstromApartment
-from .api.exceptions import InvalidAuth
 from .api.zone import DigitalstromZone
 from .const import DOMAIN
-from .coordinator import DigitalstromConfigEntry
+from .coordinator import DigitalstromClimateCoordinator, DigitalstromConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,8 +70,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the climate platform."""
     apartment = hass.data[DOMAIN][entry.unique_id]["apartment"]
-    coordinator = DigitalstromClimateCoordinator(hass, apartment)
-    await coordinator.async_config_entry_first_refresh()
+    coordinator = entry.runtime_data.climate
     climate_entities = []
     for zone in apartment.zones.values():
         if zone.climate_control_mode == 1:
@@ -88,32 +81,6 @@ async def async_setup_entry(
             )
     _LOGGER.debug("Adding %i climate entities", len(climate_entities))
     async_add_entities(climate_entities)
-    if len(climate_entities) == 0:
-        _LOGGER.debug("No climate entities added, shutting down coordinator")
-        await coordinator.async_shutdown()
-
-
-class DigitalstromClimateCoordinator(DataUpdateCoordinator):
-    """My custom coordinator."""
-
-    def __init__(self, hass: HomeAssistant, apartment: DigitalstromApartment):
-        """Initialize my coordinator."""
-        super().__init__(
-            hass,
-            _LOGGER,
-            name="Digitalstrom Climate",
-            update_interval=timedelta(seconds=60),
-        )
-        self.apartment = apartment
-
-    @override
-    async def _async_update_data(self) -> dict[str, Any]:
-        try:
-            async with async_timeout.timeout(10):
-                await self.apartment.get_zone_climate_data()
-        except InvalidAuth as err:
-            raise ConfigEntryAuthFailed from err
-        return {}
 
 
 class DigitalstromClimateEntity(CoordinatorEntity, ClimateEntity):

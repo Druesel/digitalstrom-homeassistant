@@ -1,17 +1,20 @@
-"""One selectable scene list per active dSS room application."""
+"""One selectable scene list for each enabled active group."""
 
 from homeassistant.components.select import SelectEntity
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .rooms import RoomEntity, application, describe, group_info
+from .rooms import RoomEntity, application, describe, group_info, selected_groups
 
 PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     rooms = hass.data[DOMAIN][entry.unique_id]["rooms"]
-    async_add_entities(RoomSelect(rooms, key) for key in rooms.targets)
+    groups = selected_groups(entry.options)
+    async_add_entities(
+        RoomSelect(rooms, key) for key in rooms.targets if key[1] in groups
+    )
 
 
 class RoomSelect(RoomEntity, SelectEntity):

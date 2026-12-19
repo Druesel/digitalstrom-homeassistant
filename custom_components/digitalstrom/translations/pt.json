@@ -1,5 +1,5 @@
 {
-  "options": {"step": {"init": {"data": {"excluded_meters": "Exclude devices of these controllers"}}}},
+  "options": {"step": {"init": {"data": {"excluded_scene_types": "Excluir cenários por aplicação", "excluded_meters": "Exclude devices of these controllers"}}}},
     "config": {
         "abort": {
             "already_configured": "Equipamento já configurado"
@@ -14,7 +14,7 @@
         "step": {
             "user": {
                 "data": {
-                    "host": "Endereço",
+                    "excluded_scene_types": "Excluir cenários por aplicação", "host": "Endereço",
                     "password": "Senha",
                     "port": "Porta",
                     "ssl": "SHA-256 impressão digital do certificado",

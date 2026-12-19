@@ -1,5 +1,5 @@
 {
-  "options": {"step": {"init": {"data": {"excluded_meters": "Exclude devices of these controllers"}}}},
+  "options": {"step": {"init": {"data": {"excluded_scene_types": "Exclude scenes by application", "excluded_meters": "Exclude devices of these controllers"}}}},
     "config": {
         "abort": {
             "already_configured": "Device is already configured",
@@ -15,7 +15,7 @@
         "step": {
             "user": {
                 "data": {
-                    "host": "Host",
+                    "excluded_scene_types": "Exclude scenes by application", "host": "Host",
                     "password": "Password",
                     "port": "Port",
                     "ssl": "SHA-256 fingerprint of the server certificate",

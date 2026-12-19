@@ -185,11 +185,6 @@ async def async_setup_entry(
         for z in apartment.zones.values()
         if (z.zone_id, 1) in hass.data[DOMAIN][entry.unique_id]["rooms"].targets
     )
-    async_add_entities(
-        RoomMotion(entry.runtime_data, z)
-        for z in apartment.zones.values()
-        if 0 < z.zone_id < 65534 and "motion" in z.status.get("measurements", {})
-    )
     binary_sensors = []
     for device in apartment.devices.values():
         for binary_sensor in device.binary_inputs.values():
@@ -274,14 +269,3 @@ class RoomLight(RoomEntity, BinarySensorEntity):
         return {"on": True, "off": False}.get(
             application(self.zone, "lights").get("status")
         )
-
-
-class RoomMotion(RoomEntity, BinarySensorEntity):
-    _attr_device_class = BinarySensorDeviceClass.MOTION
-
-    def __init__(self, coordinator, zone):
-        super().__init__(coordinator, zone, "motion", "Bewegung")
-
-    @property
-    def is_on(self):
-        return self.zone.status.get("measurements", {}).get("motion")

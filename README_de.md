@@ -27,6 +27,12 @@ Dieses Repository ist Druesels Fork von [Mat931/digitalstrom-homeassistant](http
 3. Wenn Sie ein selbst-signiertes Zertifikat auf dem dSS nutzen müssen Sie dessen [SHA-256 Fingerabdruck herausfinden](https://github.com/Druesel/digitalstrom-homeassistant/blob/main/certificate_fingerprint_de.md). Dieser Fingerabdruck wird genutzt, um die Identität des Servers zu bestätigen.
 4. Im folgenden Schritt können Sie prüfen, ob Ihren digitalSTROM-Geräten die richtigen Zonen zugeordnet wurden.
 
+## 1.1.1 – Bedienung im Raum
+
+Bei der Einrichtung und später unter den Integrationsoptionen lassen sich Anwendungen von der Stimmungsauswahl ausschließen. Audio und Video sind vorausgewählt. Eine leere Liste zeigt alle aktiven Anwendungen. Markisen gehören zu Schatten. Der Filter ändert weder Ereignisse noch Raumtasten. Folgeregler erhalten den vom dSS gemeldeten Stellwert ohne eigenen Thermostat. Die Tasten **Schlafen**, **Aufwachen**, **Standby**, **Auto Standby** und **Deep Off** senden einen einzelnen Aufruf an den gesamten Raum ohne Gruppenfilter. Welche Geräte reagieren, hängt von der dSS-Konfiguration ab. Der Tastendruck ist keine Rückmeldung über den Zustand.
+
+Auf der Geräteseite des Raums führt der Bereichsname zu den zugeordneten Geräten. Bestehende Bereichszuordnungen bleiben erhalten. Temperatur, Feuchte, Helligkeit und Bewegung werden nicht nochmals am Raum angelegt. Auch abweichende Sammelwerte entfallen. Vor dem Update Verweise auf diese Raumwerte und die entfallenden Auswahllisten prüfen. Ihre bisherigen Registry-Einträge werden deaktiviert. Stellwert, Temperaturregelung, Lichtstatus und Wohnungsschalter bleiben erhalten.
+
 ## 1.1.0 – Raumzustände und Szenen
 
 **Migration:** Vor dem Update alle Verweise auf digitalSTROM-Raumszenen prüfen. Die alten scene-Entitäten werden aus der Registry entfernt. Wohnungsschalter bleiben erhalten. Für jede aktive Raum-Farbgruppe gibt es eine Auswahl. Der letzte Szenenaufruf und der aktuelle Lichtzustand können voneinander abweichen. Bei der Auswahl angezeigte Wohnungsszenen sind nur zur Information bestimmt.
